@@ -1,0 +1,2298 @@
+<!DOCTYPE html>
+<html lang="lv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dambrete — Klasiskā Galda Spēle</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Firebase Compat SDK 10.12.2 -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+    <style>
+        :root {
+            --wood-dark: #4a2e1b;
+            --wood-medium: #784b2a;
+            --wood-light: #e6ccb2;
+            --square-dark: #5c3a21;
+            --square-light: #ebd5b3;
+            --board-border: #382112;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background: radial-gradient(circle at center, #2c1e16 0%, #170f0a 100%);
+            color: #f5ebe0;
+            min-height: 100vh;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        h1, .font-serif-title {
+            font-family: 'Cinzel', serif;
+        }
+
+        /* Koka galdiņa rāmis */
+        .board-frame {
+            background: linear-gradient(145deg, #52331e, #362011);
+            box-shadow: 
+                0 25px 50px -12px rgba(0, 0, 0, 0.75),
+                inset 0 2px 4px rgba(255, 255, 255, 0.15),
+                inset 0 -3px 6px rgba(0, 0, 0, 0.6);
+            border: 4px solid #2b180c;
+        }
+
+        /* Spēles laukums */
+        .board-grid {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            aspect-ratio: 1 / 1;
+            box-shadow: inset 0 0 15px rgba(0, 0, 0, 0.8);
+            border: 2px solid #2b180c;
+        }
+
+        .square {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.2s ease;
+        }
+
+        .square.light {
+            background-color: var(--square-light);
+            background-image: linear-gradient(45deg, rgba(255,255,255,0.15) 25%, transparent 25%, transparent 75%, rgba(255,255,255,0.15) 75%);
+        }
+
+        .square.dark {
+            background-color: var(--square-dark);
+            background-image: radial-gradient(rgba(0,0,0,0.15) 15%, transparent 16%);
+            background-size: 8px 8px;
+        }
+
+        /* Iespējamā gājiena indikators */
+        .square.valid-move {
+            cursor: pointer;
+        }
+        .square.valid-move::after {
+            content: '';
+            width: 32%;
+            height: 32%;
+            border-radius: 50%;
+            background: rgba(74, 222, 128, 0.75);
+            box-shadow: 0 0 12px rgba(74, 222, 128, 0.9);
+            animation: pulseDot 1.5s infinite ease-in-out;
+            pointer-events: none;
+        }
+
+        .square.valid-capture::after {
+            background: rgba(248, 113, 113, 0.85);
+            box-shadow: 0 0 14px rgba(239, 68, 68, 0.95);
+            width: 38%;
+            height: 38%;
+        }
+
+        /* Pēdējā gājiena izcēlums */
+        .square.last-move {
+            box-shadow: inset 0 0 0 3px rgba(250, 204, 21, 0.45);
+            background-color: #6e4728;
+        }
+
+        /* Obligāti sitamā kauliņa izcēlums */
+        .piece.must-jump {
+            box-shadow: 0 0 0 3px #f59e0b, 0 6px 10px rgba(0,0,0,0.6);
+        }
+
+        /* Kauliņi */
+        .piece {
+            width: 78%;
+            height: 78%;
+            border-radius: 50%;
+            position: relative;
+            cursor: pointer;
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+        }
+
+        .piece:hover {
+            transform: translateY(-2px) scale(1.04);
+        }
+
+        .piece.selected {
+            transform: translateY(-5px) scale(1.1);
+            box-shadow: 0 0 0 3px #4ade80, 0 12px 18px rgba(0, 0, 0, 0.65) !important;
+            z-index: 20;
+        }
+
+        /* Baltais kauliņš (Ziloņkaula / gaiša koka tonis) */
+        .piece.white {
+            background: radial-gradient(circle at 35% 30%, #ffffff, #f3e5d0 55%, #cbb595 100%);
+            box-shadow: 
+                0 5px 0 #9c8465,
+                0 8px 12px rgba(0, 0, 0, 0.55),
+                inset 0 2px 3px rgba(255, 255, 255, 0.9);
+            border: 1px solid #d6c1a3;
+        }
+
+        .piece.white::before {
+            content: '';
+            position: absolute;
+            width: 72%;
+            height: 72%;
+            border-radius: 50%;
+            border: 2px solid rgba(156, 132, 101, 0.35);
+            box-shadow: inset 0 1px 2px rgba(0,0,0,0.15);
+        }
+
+        /* Melnais kauliņš (Melnkoka / tumšs tonis) */
+        .piece.black {
+            background: radial-gradient(circle at 35% 30%, #4a4a4a, #242424 55%, #0f0f0f 100%);
+            box-shadow: 
+                0 5px 0 #080808,
+                0 8px 12px rgba(0, 0, 0, 0.65),
+                inset 0 2px 3px rgba(255, 255, 255, 0.22);
+            border: 1px solid #383838;
+        }
+
+        .piece.black::before {
+            content: '';
+            position: absolute;
+            width: 72%;
+            height: 72%;
+            border-radius: 50%;
+            border: 2px solid rgba(255, 255, 255, 0.12);
+            box-shadow: inset 0 1px 3px rgba(0,0,0,0.6);
+        }
+
+        /* Dāmas kronis */
+        .king-crown {
+            width: 54%;
+            height: 54%;
+            z-index: 2;
+            filter: drop-shadow(0 2px 2px rgba(0,0,0,0.4));
+            animation: popIn 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .piece.white .king-crown {
+            color: #b45309;
+        }
+
+        .piece.black .king-crown {
+            color: #fbbf24;
+        }
+
+        @keyframes pulseDot {
+            0%, 100% { transform: scale(0.9); opacity: 0.7; }
+            50% { transform: scale(1.15); opacity: 1; }
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0) rotate(-30deg); opacity: 0; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+
+        /* Pogu stils */
+        .btn-wood {
+            background: linear-gradient(180deg, #6b4426 0%, #4e3019 100%);
+            border: 1px solid #8c5d38;
+            box-shadow: 0 3px 0 #2b180c, 0 4px 8px rgba(0,0,0,0.4);
+            transition: all 0.15s ease;
+        }
+        .btn-wood:hover:not(:disabled) {
+            background: linear-gradient(180deg, #7c502d 0%, #5c391e 100%);
+            transform: translateY(-1px);
+        }
+        .btn-wood:active:not(:disabled) {
+            transform: translateY(2px);
+            box-shadow: 0 1px 0 #2b180c;
+        }
+        .btn-wood:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        /* Koordinātu apzīmējumi */
+        .coord-label {
+            font-size: 0.65rem;
+            font-weight: 700;
+            color: #d6bc9c;
+            opacity: 0.8;
+        }
+
+        /* Ātrā čata ziņojuma burbulis */
+        @keyframes fadeSlideUp {
+            0% { opacity: 0; transform: translateY(8px) scale(0.95); }
+            15% { opacity: 1; transform: translateY(0) scale(1); }
+            85% { opacity: 1; transform: translateY(0) scale(1); }
+            100% { opacity: 0; transform: translateY(-6px) scale(0.95); }
+        }
+        .chat-bubble-anim {
+            animation: fadeSlideUp 4s ease forwards;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-between p-3 sm:p-6">
+
+    <!-- Galvene -->
+    <header class="w-full max-w-5xl flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-amber-900/60 border border-amber-700/50 flex items-center justify-center shadow-lg">
+                <svg class="w-6 h-6 text-amber-400" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/>
+                </svg>
+            </div>
+            <div>
+                <h1 class="text-2xl sm:text-3xl font-bold tracking-wider text-amber-100">DAMBRETE</h1>
+                <p class="text-xs text-amber-300/75" id="headerSubtitle">Klasiskā stratēģijas spēle</p>
+            </div>
+        </div>
+
+        <!-- Augšējās vadības pogas -->
+        <div class="flex flex-wrap items-center gap-2">
+            <button id="onlineLobbyBtn" class="btn-wood px-3 py-2 rounded-xl text-sm font-semibold flex items-center gap-1.5 text-emerald-300 border-emerald-700/70">
+                <span>🌐</span>
+                <span>Tiešsaiste</span>
+            </button>
+            <button id="flipBoardBtn" class="btn-wood px-3 py-2 rounded-xl text-sm font-medium flex items-center gap-1.5 text-amber-100" title="Apgriezt galdiņu par 180°">
+                <span>⇅</span>
+                <span class="hidden sm:inline">Apgriezt</span>
+            </button>
+            <button id="soundToggleBtn" class="btn-wood px-3 py-2 rounded-xl text-sm font-medium flex items-center gap-2 text-amber-100" title="Ieslēgt/Izslēgt skaņu">
+                <span id="soundIcon">🔊</span>
+                <span class="hidden sm:inline" id="soundLabel">Skaņa: Iesl.</span>
+            </button>
+            <button id="rulesBtn" class="btn-wood px-3 py-2 rounded-xl text-sm font-medium flex items-center gap-2 text-amber-100">
+                <span>📜</span>
+                <span>Noteikumi</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Galvenais saturs -->
+    <main class="w-full max-w-5xl flex flex-col lg:flex-row items-center lg:items-start justify-center gap-6 my-auto">
+
+        <!-- Kreisais panelis: Spēlētāju informācija un iestatījumi -->
+        <div class="w-full max-w-[480px] lg:w-80 flex flex-col gap-3.5 order-2 lg:order-1">
+            
+            <!-- Tiešsaistes istabas statusa josla (redzama tikai online režīmā) -->
+            <div id="onlineRoomBar" class="hidden rounded-2xl p-3 bg-emerald-950/70 border border-emerald-600/50 shadow-lg flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-300">Tiešsaistes istaba</span>
+                    </div>
+                    <p id="activeRoomNameLabel" class="text-sm font-bold text-white truncate mt-0.5">garaza</p>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <button id="copyRoomCodeBtn" class="px-2.5 py-1.5 rounded-lg bg-emerald-800/70 hover:bg-emerald-700 text-xs font-semibold text-emerald-100 border border-emerald-500/40" title="Kopēt istabas nosaukumu">
+                        📋 Kods
+                    </button>
+                    <button id="leaveOnlineBtn" class="px-2.5 py-1.5 rounded-lg bg-red-900/70 hover:bg-red-800 text-xs font-semibold text-red-100 border border-red-500/40">
+                        Iziet
+                    </button>
+                </div>
+            </div>
+
+            <!-- Gājiena indikators -->
+            <div id="turnBanner" class="rounded-2xl p-4 bg-stone-900/90 border border-amber-800/50 shadow-xl flex items-center justify-between transition-all">
+                <div class="flex items-center gap-3">
+                    <div id="turnPieceIndicator" class="w-8 h-8 rounded-full border-2 border-amber-300/40 shadow-md bg-amber-100"></div>
+                    <div>
+                        <p class="text-xs uppercase tracking-wider text-amber-400/80 font-semibold">Pašreizējais gājiens</p>
+                        <p id="turnText" class="text-lg font-bold text-white">Balto gājiens</p>
+                    </div>
+                </div>
+                <span id="aiThinkingBadge" class="hidden px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse">
+                    Dators domā...
+                </span>
+            </div>
+
+            <!-- Nosisto kauliņu skaitītājs -->
+            <div class="grid grid-cols-2 gap-3">
+                <!-- Baltā spēlētāja kartīte -->
+                <div id="whiteCard" class="rounded-2xl p-3.5 bg-stone-900/80 border-2 border-amber-400/60 transition-all">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-sm font-bold text-amber-100 flex items-center gap-1.5 truncate">
+                            <span class="w-3 h-3 rounded-full bg-amber-100 inline-block border border-stone-500 shrink-0"></span>
+                            <span id="whitePlayerName" class="truncate">Baltie</span>
+                        </span>
+                    </div>
+                    <div class="text-[11px] text-stone-400 truncate" id="whiteRoleLabel">1. Spēlētājs</div>
+                    <div class="flex items-baseline justify-between mt-2">
+                        <span class="text-xs text-stone-400">Nosisti:</span>
+                        <span id="whiteCapturedCount" class="text-xl font-bold text-amber-300">0</span>
+                    </div>
+                    <div id="whiteCapturedIcons" class="flex flex-wrap gap-1 mt-1.5 min-h-[14px]"></div>
+                </div>
+
+                <!-- Melnā spēlētāja kartīte -->
+                <div id="blackCard" class="rounded-2xl p-3.5 bg-stone-900/80 border border-stone-700/70 transition-all">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-sm font-bold text-stone-200 flex items-center gap-1.5 truncate">
+                            <span class="w-3 h-3 rounded-full bg-stone-900 inline-block border border-stone-400 shrink-0"></span>
+                            <span id="blackPlayerName" class="truncate">Melnie</span>
+                        </span>
+                    </div>
+                    <div class="text-[11px] text-stone-400 truncate" id="blackRoleLabel">Dators (AI)</div>
+                    <div class="flex items-baseline justify-between mt-2">
+                        <span class="text-xs text-stone-400">Nosisti:</span>
+                        <span id="blackCapturedCount" class="text-xl font-bold text-amber-300">0</span>
+                    </div>
+                    <div id="blackCapturedIcons" class="flex flex-wrap gap-1 mt-1.5 min-h-[14px]"></div>
+                </div>
+            </div>
+
+            <!-- Ātrā saziņa / Čats (redzams tikai tiešsaistes režīmā) -->
+            <div id="onlineChatBox" class="hidden rounded-2xl p-3.5 bg-stone-900/85 border border-stone-800 space-y-2.5 shadow-lg">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-emerald-300/90">Ātrā saziņa</span>
+                    <span id="spectatorCountLabel" class="text-[11px] text-stone-400"></span>
+                </div>
+                <div id="chatLog" class="max-h-20 overflow-y-auto space-y-1 text-xs bg-stone-950/60 rounded-xl p-2 border border-stone-800/80">
+                    <p class="text-stone-500 italic">Nosūti sveicienu pretiniekam...</p>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                    <button type="button" data-chat="👋 Sveiki!" class="quick-chat-btn px-2 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs text-amber-100 border border-stone-700 transition">👋 Sveiki!</button>
+                    <button type="button" data-chat="👏 Labs gājiens!" class="quick-chat-btn px-2 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs text-amber-100 border border-stone-700 transition">👏 Labs gājiens!</button>
+                    <button type="button" data-chat="🙏 Paldies!" class="quick-chat-btn px-2 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs text-amber-100 border border-stone-700 transition">🙏 Paldies!</button>
+                    <button type="button" data-chat="🔄 Vēlreiz?" class="quick-chat-btn px-2 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-xs text-amber-100 border border-stone-700 transition">🔄 Vēlreiz?</button>
+                </div>
+            </div>
+
+            <!-- Spēles režīms un noteikumi -->
+            <div id="localControlsBox" class="rounded-2xl p-4 bg-stone-900/80 border border-stone-800 space-y-3.5 shadow-lg">
+                <div id="modeSelectWrapper">
+                    <label for="gameModeSelect" class="block text-xs font-semibold uppercase tracking-wider text-amber-300/80 mb-1.5">Spēles režīms</label>
+                    <select id="gameModeSelect" class="w-full rounded-xl bg-stone-800 border border-stone-700 text-amber-100 px-3 py-2 text-sm focus:outline-none focus:border-amber-500">
+                        <option value="ai-easy">Pret datoru — Viegli</option>
+                        <option value="ai-medium" selected>Pret datoru — Vidēji</option>
+                        <option value="ai-hard">Pret datoru — Grūti</option>
+                        <option value="pvp">Divi spēlētāji (uz viena ekrāna)</option>
+                    </select>
+                </div>
+
+                <div id="kingRuleWrapper">
+                    <label for="kingRuleSelect" class="block text-xs font-semibold uppercase tracking-wider text-amber-300/80 mb-1.5">Dāmas pārvietošanās</label>
+                    <select id="kingRuleSelect" class="w-full rounded-xl bg-stone-800 border border-stone-700 text-amber-100 px-3 py-2 text-sm focus:outline-none focus:border-amber-500">
+                        <option value="flying" selected>"Lidojošā" dāma (Krievu/Latviešu)</option>
+                        <option value="standard">Parastā dāma — 1 lauciņš (Angļu)</option>
+                    </select>
+                </div>
+
+                <!-- Darbību pogas (vietējam režīmam) -->
+                <div id="localActionBtns" class="grid grid-cols-2 gap-2.5 pt-1">
+                    <button id="undoBtn" class="btn-wood py-2.5 px-3 rounded-xl text-sm font-semibold text-amber-100 flex items-center justify-center gap-1.5" disabled>
+                        <span>↩️</span>
+                        <span>Atsaukt</span>
+                    </button>
+                    <button id="newGameBtn" class="btn-wood py-2.5 px-3 rounded-xl text-sm font-semibold text-amber-100 flex items-center justify-center gap-1.5">
+                        <span>🔄</span>
+                        <span>Jauna spēle</span>
+                    </button>
+                </div>
+
+                <!-- Darbību pogas (tiešsaistes režīmam) -->
+                <div id="onlineActionBtns" class="hidden grid grid-cols-2 gap-2.5 pt-1">
+                    <button id="resignBtn" class="py-2.5 px-3 rounded-xl text-sm font-semibold bg-red-950/90 hover:bg-red-900 border border-red-700/70 text-red-200 flex items-center justify-center gap-1.5 transition">
+                        <span>🏳️</span>
+                        <span>Padoties</span>
+                    </button>
+                    <button id="rematchBtn" class="btn-wood py-2.5 px-3 rounded-xl text-sm font-semibold text-amber-100 flex items-center justify-center gap-1.5">
+                        <span>🔄</span>
+                        <span>Revanšs</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Statusa paziņojums (piemēram, par obligāto sišanu) -->
+            <div id="statusMessage" class="text-center text-xs font-medium text-amber-300/90 min-h-[20px]"></div>
+        </div>
+
+        <!-- Spēles galdiņš -->
+        <div class="w-full max-w-[480px] sm:max-w-[520px] order-1 lg:order-2 relative">
+            <!-- Peldošs čata burbulis virs galdiņa -->
+            <div id="floatingChatToast" class="hidden absolute -top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-stone-900/95 border border-emerald-400/70 text-sm font-semibold text-white shadow-xl pointer-events-none whitespace-nowrap"></div>
+
+            <div class="board-frame rounded-2xl p-2.5 sm:p-4">
+                <!-- Augšējās koordinātas -->
+                <div id="topCoords" class="grid grid-cols-8 text-center mb-1 px-4">
+                    <span class="coord-label">A</span><span class="coord-label">B</span><span class="coord-label">C</span><span class="coord-label">D</span>
+                    <span class="coord-label">E</span><span class="coord-label">F</span><span class="coord-label">G</span><span class="coord-label">H</span>
+                </div>
+
+                <div class="flex items-center">
+                    <!-- Kreisās koordinātas -->
+                    <div id="leftCoords" class="flex flex-col justify-around h-full pr-1.5 text-center select-none">
+                        <span class="coord-label">8</span><span class="coord-label">7</span><span class="coord-label">6</span><span class="coord-label">5</span>
+                        <span class="coord-label">4</span><span class="coord-label">3</span><span class="coord-label">2</span><span class="coord-label">1</span>
+                    </div>
+
+                    <!-- 8x8 Laukums -->
+                    <div id="board" class="board-grid w-full rounded-lg overflow-hidden"></div>
+
+                    <!-- Labās koordinātas -->
+                    <div id="rightCoords" class="flex flex-col justify-around h-full pl-1.5 text-center select-none">
+                        <span class="coord-label">8</span><span class="coord-label">7</span><span class="coord-label">6</span><span class="coord-label">5</span>
+                        <span class="coord-label">4</span><span class="coord-label">3</span><span class="coord-label">2</span><span class="coord-label">1</span>
+                    </div>
+                </div>
+
+                <!-- Apakšējās koordinātas -->
+                <div id="bottomCoords" class="grid grid-cols-8 text-center mt-1 px-4">
+                    <span class="coord-label">A</span><span class="coord-label">B</span><span class="coord-label">C</span><span class="coord-label">D</span>
+                    <span class="coord-label">E</span><span class="coord-label">F</span><span class="coord-label">G</span><span class="coord-label">H</span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Kājene -->
+    <footer class="mt-4 text-center text-xs text-stone-500">
+        Izvēlies kauliņu un spied uz zaļā vai sarkanā punkta, lai veiktu gājienu.
+    </footer>
+
+    <!-- TIEŠSAISTES ISTABAS UN LOBBY MODĀLAIS LOGS -->
+    <div id="onlineModal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden items-center justify-center p-4 z-50 overflow-y-auto">
+        <div class="bg-stone-900 border-2 border-amber-700/70 rounded-3xl max-w-md w-full p-6 shadow-2xl my-auto">
+            
+            <!-- 1. SKATS: Pievienošanās istabai -->
+            <div id="onlineJoinView" class="space-y-4">
+                <div class="flex items-center justify-between border-b border-stone-800 pb-3">
+                    <div>
+                        <h2 class="text-xl font-serif-title font-bold text-amber-200">Tiešsaistes Dambrete</h2>
+                        <p class="text-xs text-stone-400">Spēlē ar draugu reāllaikā</p>
+                    </div>
+                    <button id="closeOnlineModalBtn" class="text-stone-400 hover:text-white text-2xl leading-none">&times;</button>
+                </div>
+
+                <div>
+                    <label for="playerNameInput" class="block text-xs font-semibold uppercase tracking-wider text-amber-300/80 mb-1">Tavs vārds</label>
+                    <input id="playerNameInput" type="text" maxlength="16" placeholder="Ievadi savu vārdu..." class="w-full rounded-xl bg-stone-800 border border-stone-700 text-white px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-500">
+                </div>
+
+                <div>
+                    <label for="roomNameInput" class="block text-xs font-semibold uppercase tracking-wider text-amber-300/80 mb-1">Istabas nosaukums / kods</label>
+                    <div class="flex gap-2">
+                        <input id="roomNameInput" type="text" maxlength="20" value="dambrete" placeholder="piem., dambrete" class="flex-1 rounded-xl bg-stone-800 border border-stone-700 text-white px-3.5 py-2.5 text-sm focus:outline-none focus:border-amber-500">
+                        <button id="randomRoomBtn" type="button" class="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-amber-200" title="Ģenerēt nejaušu istabas kodu">
+                            🎲 Jauns
+                        </button>
+                    </div>
+                </div>
+
+                <div>
+                    <label for="onlineInitialRuleSelect" class="block text-xs font-semibold uppercase tracking-wider text-amber-300/80 mb-1">Noteikumi (ja veido jaunu istabu)</label>
+                    <select id="onlineInitialRuleSelect" class="w-full rounded-xl bg-stone-800 border border-stone-700 text-amber-100 px-3 py-2.5 text-sm focus:outline-none focus:border-amber-500">
+                        <option value="flying">"Lidojošā" dāma (Krievu/Latviešu)</option>
+                        <option value="standard">Parastā dāma — 1 lauciņš (Angļu)</option>
+                    </select>
+                </div>
+
+                <p id="onlineErrorMsg" class="text-xs text-red-400 font-medium min-h-[16px]"></p>
+
+                <div class="flex flex-col gap-2 pt-1">
+                    <button id="joinRoomSubmitBtn" class="btn-wood w-full py-3 rounded-xl font-bold text-amber-100 text-base">
+                        Pievienoties istabai
+                    </button>
+                    <button id="joinAsSpectatorBtn" class="hidden w-full py-2.5 rounded-xl font-semibold text-sm bg-stone-800 hover:bg-stone-700 border border-stone-600 text-stone-200">
+                        👁️ Pievienoties kā skatītājam
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. SKATS: Starta rinda (Lobby) -->
+            <div id="onlineLobbyView" class="hidden space-y-4">
+                <div class="flex items-center justify-between border-b border-stone-800 pb-3">
+                    <div>
+                        <h2 class="text-xl font-serif-title font-bold text-amber-200">Starta rinda (Lobby)</h2>
+                        <p class="text-xs text-emerald-400 flex items-center gap-1.5 mt-0.5">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                            Istaba: <strong id="lobbyRoomTitle" class="text-white"></strong>
+                        </p>
+                    </div>
+                    <button id="copyLobbyLinkBtn" class="px-3 py-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-600 text-xs font-semibold text-amber-200">
+                        📋 Kopēt saiti
+                    </button>
+                </div>
+
+                <!-- Spēlētāju saraksts -->
+                <div class="space-y-2">
+                    <p class="text-xs font-semibold uppercase tracking-wider text-stone-400">Spēlētāji istabā</p>
+                    
+                    <!-- Baltie -->
+                    <div class="flex items-center justify-between p-3 rounded-xl bg-stone-800/90 border border-stone-700">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-5 h-5 rounded-full bg-amber-100 border border-stone-500 inline-block"></span>
+                            <div>
+                                <p class="text-xs text-stone-400">Baltie (Sāk pirmais)</p>
+                                <p id="lobbyWhiteName" class="text-sm font-bold text-white">Gaida spēlētāju...</p>
+                            </div>
+                        </div>
+                        <span id="lobbyWhiteBadge" class="text-xs px-2 py-0.5 rounded-full bg-stone-700 text-stone-300">Brīvs</span>
+                    </div>
+
+                    <!-- Melnie -->
+                    <div class="flex items-center justify-between p-3 rounded-xl bg-stone-800/90 border border-stone-700">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-5 h-5 rounded-full bg-stone-950 border border-stone-400 inline-block"></span>
+                            <div>
+                                <p class="text-xs text-stone-400">Melnie</p>
+                                <p id="lobbyBlackName" class="text-sm font-bold text-white">Gaida spēlētāju...</p>
+                            </div>
+                        </div>
+                        <span id="lobbyBlackBadge" class="text-xs px-2 py-0.5 rounded-full bg-stone-700 text-stone-300">Brīvs</span>
+                    </div>
+                </div>
+
+                <!-- Pogu rinda pušu maiņai un noteikumiem -->
+                <div class="p-3 rounded-xl bg-stone-950/60 border border-stone-800 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs text-stone-300">Noteikumi:</span>
+                        <select id="lobbyRuleSelect" class="rounded-lg bg-stone-800 border border-stone-700 text-amber-100 px-2.5 py-1 text-xs focus:outline-none">
+                            <option value="flying">"Lidojošā" dāma</option>
+                            <option value="standard">Parastā dāma (Angļu)</option>
+                        </select>
+                    </div>
+                    <button id="swapSidesBtn" class="w-full py-2 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-amber-200 transition">
+                        ⇄ Mainīt puses (Baltie / Melnie)
+                    </button>
+                </div>
+
+                <p id="lobbyStatusText" class="text-center text-xs text-amber-300/90 font-medium">
+                    Nosūti istabas nosaukumu draugam, lai viņš pievienojas...
+                </p>
+
+                <div class="flex flex-col gap-2">
+                    <button id="startOnlineGameBtn" class="btn-wood w-full py-3 rounded-xl font-bold text-amber-100 text-base" disabled>
+                        Sākt spēli
+                    </button>
+                    <button id="leaveLobbyBtn" class="w-full py-2 rounded-xl text-xs font-semibold text-stone-400 hover:text-white">
+                        ← Atpakaļ uz izvēlni
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Uzvaras / Neizšķirta modālais logs -->
+    <div id="gameOverModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-stone-900 border-2 border-amber-600/70 rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl transform transition-all">
+            <div id="winnerTrophy" class="text-5xl mb-3">🏆</div>
+            <h2 id="winnerTitle" class="text-2xl font-serif-title font-bold text-amber-200 mb-2">Baltie uzvarēja!</h2>
+            <p id="winnerSubtitle" class="text-sm text-stone-300 mb-6">Lieliska stratēģija! Visi pretinieka kauliņi ir pieveikti.</p>
+            <div class="flex flex-col gap-2">
+                <button id="playAgainBtn" class="btn-wood w-full py-3 rounded-xl font-bold text-amber-100 text-base">
+                    Spēlēt vēlreiz
+                </button>
+                <button id="closeGameOverBtn" class="w-full py-2 rounded-xl text-xs font-semibold text-stone-400 hover:text-white">
+                    Aizvērt logu
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Noteikumu modālais logs -->
+    <div id="rulesModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-stone-900 border border-amber-700/60 rounded-3xl max-w-lg w-full p-6 shadow-2xl max-h-[88vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b border-stone-800 pb-3 mb-4">
+                <h2 class="text-xl font-serif-title font-bold text-amber-200">Dambretes Noteikumi</h2>
+                <button id="closeRulesBtn" class="text-stone-400 hover:text-white text-2xl leading-none">&times;</button>
+            </div>
+            <div class="space-y-3 text-sm text-stone-300 leading-relaxed">
+                <p><strong class="text-amber-300">1. Gājieni:</strong> Spēli sāk Baltie. Parastie kauliņi pārvietojas pa diagonāli uz priekšu pa vienam tumšajam lauciņam.</p>
+                <p><strong class="text-amber-300">2. Obligātā sišana:</strong> Ja ir iespēja nosist pretinieka kauliņu, tas ir jādara obligāti! Sišana notiek, pārlecot pāri pretinieka kauliņam uz tukšu lauciņu aiz tā. ("Lidojošās" dāmas režīmā parastais kauliņš var sist gan uz priekšu, gan atpakaļ; Angļu režīmā — tikai uz priekšu).</p>
+                <p><strong class="text-amber-300">3. Vairākkārtējā sišana:</strong> Ja pēc viena kauliņa nosišanas no jaunās pozīcijas var sist vēl kādu pretinieka kauliņu, sišana jāturpina viena gājiena ietvaros.</p>
+                <p><strong class="text-amber-300">4. Dāma (King):</strong> Sasniedzot pretējās puses pēdējo horizontāli, kauliņš kļūst par Dāmu.</p>
+                <div class="bg-stone-800/70 p-3 rounded-xl border border-stone-700/70 space-y-1.5">
+                    <p class="font-semibold text-amber-200">Dāmas veidi (izvēlami iestatījumos):</p>
+                    <p>• <strong>"Lidojošā" dāma (Krievu/Latviešu):</strong> Pārvietojas pa diagonāli jebkurā attālumā gan uz priekšu, gan atpakaļ, un var nosist pretinieka kauliņu no attāluma, apstājoties jebkurā brīvā lauciņā aiz tā.</p>
+                    <p>• <strong>Parastā dāma (Angļu):</strong> Pārvietojas un sit pa vienam lauciņam pa diagonāli gan uz priekšu, gan atpakaļ.</p>
+                </div>
+                <p><strong class="text-amber-300">5. Tiešsaistes režīms:</strong> Spied pogu <strong>"Tiešsaiste"</strong>, ievadi savu vārdu un istabas nosaukumu (piem., <code>dambrete</code>), un uzaicini draugu pievienoties tai pašai istabai!</p>
+            </div>
+            <button id="gotItRulesBtn" class="btn-wood w-full py-2.5 rounded-xl font-semibold text-amber-100 mt-5">
+                Sapratu!
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Firebase Realtime Database konfigurācija
+         */
+        const FIREBASE_CONFIG = {
+            apiKey: "AIzaSyDummyKeyForRTDB",
+            projectId: "chat-f5a23",
+            databaseURL: "https://chat-f5a23-default-rtdb.europe-west1.firebasedatabase.app/"
+        };
+
+        let rtdb = null;
+        try {
+            if (typeof firebase !== 'undefined') {
+                if (!firebase.apps.length) {
+                    firebase.initializeApp(FIREBASE_CONFIG);
+                }
+                rtdb = firebase.database();
+            }
+        } catch (err) {
+            console.error('Firebase inicializācijas kļūda:', err);
+        }
+
+        /**
+         * Skaņas sintezators (Web Audio API) — nav nepieciešami ārējie audio faili
+         */
+        class SoundManager {
+            constructor() {
+                this.enabled = true;
+                this.ctx = null;
+            }
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) {
+                        this.ctx = new AudioCtx();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+
+            playMove() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(190, now);
+                osc.frequency.exponentialRampToValueAtTime(75, now + 0.08);
+
+                gain.gain.setValueAtTime(0.28, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.09);
+            }
+
+            playCapture() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(320, now);
+                osc.frequency.exponentialRampToValueAtTime(65, now + 0.16);
+
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.17);
+            }
+
+            playKing() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const notes = [440, 554.37, 659.25];
+                notes.forEach((freq, idx) => {
+                    const now = this.ctx.currentTime + idx * 0.07;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.2, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.22);
+                });
+            }
+
+            playWin() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+
+                const notes = [392, 493.88, 587.33, 783.99];
+                notes.forEach((freq, idx) => {
+                    const now = this.ctx.currentTime + idx * 0.11;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.25, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.35);
+                });
+            }
+
+            playChat() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(520, now);
+                osc.frequency.exponentialRampToValueAtTime(680, now + 0.08);
+                gain.gain.setValueAtTime(0.14, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.1);
+            }
+        }
+
+        /**
+         * Dambretes Spēles Dzinējs un Tiešsaistes (RTDB) Kontrolieris
+         */
+        class CheckersGame {
+            constructor() {
+                this.sound = new SoundManager();
+                this.boardSize = 8;
+                this.board = []; // 8x8 masīvs: null vai { color: 'white'|'black', isKing: boolean }
+                this.turn = 'white';
+                this.selectedPiece = null; // { r, c }
+                this.mustContinueFrom = null; // { r, c } vairākkārtējās sišanas gadījumā
+                this.validMoves = []; // Pašreizējam gājienam pieejamie gājieni
+                this.history = []; // Atsaukšanas (Undo) vēsture
+                this.lastMove = null; // { from: {r,c}, to: {r,c} }
+                this.gameOver = false;
+                this.aiTimeout = null;
+                this.boardFlipped = false; // Galdiņa pagriešana par 180 grādiem
+
+                // Vietējie iestatījumi
+                this.gameMode = 'ai-medium'; // 'pvp', 'ai-easy', 'ai-medium', 'ai-hard'
+                this.kingRule = 'flying'; // 'flying' (Krievu/Latviešu) vai 'standard' (Angļu)
+
+                // Tiešsaistes (Online) stāvoklis
+                this.isOnline = false;
+                this.myId = this.getOrCreatePlayerId();
+                this.myName = this.loadLocal('dambrete_name', '');
+                this.myColor = null; // 'white' | 'black' | 'spectator'
+                this.roomId = null;
+                this.roomRef = null;
+                this.roomData = null;
+                this.lastProcessedChatId = null;
+                this.lastSyncedMoveKey = null;
+                this.shownGameOverForRound = false;
+
+                this.cacheDOM();
+                this.bindEvents();
+                this.startNewGame();
+                this.checkUrlRoomParam();
+            }
+
+            getOrCreatePlayerId() {
+                let id = this.loadLocal('dambrete_uid', '');
+                if (!id) {
+                    id = 'p_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
+                    this.saveLocal('dambrete_uid', id);
+                }
+                return id;
+            }
+
+            loadLocal(key, fallback) {
+                try {
+                    const v = localStorage.getItem(key);
+                    return v !== null ? v : fallback;
+                } catch (e) {
+                    return fallback;
+                }
+            }
+
+            saveLocal(key, val) {
+                try {
+                    localStorage.setItem(key, val);
+                } catch (e) {}
+            }
+
+            cacheDOM() {
+                this.boardEl = document.getElementById('board');
+                this.headerSubtitleEl = document.getElementById('headerSubtitle');
+                this.turnTextEl = document.getElementById('turnText');
+                this.turnIndicatorEl = document.getElementById('turnPieceIndicator');
+                this.aiThinkingEl = document.getElementById('aiThinkingBadge');
+                this.whiteCardEl = document.getElementById('whiteCard');
+                this.blackCardEl = document.getElementById('blackCard');
+                this.whitePlayerNameEl = document.getElementById('whitePlayerName');
+                this.blackPlayerNameEl = document.getElementById('blackPlayerName');
+                this.whiteRoleEl = document.getElementById('whiteRoleLabel');
+                this.blackRoleEl = document.getElementById('blackRoleLabel');
+                this.whiteCapturedCountEl = document.getElementById('whiteCapturedCount');
+                this.blackCapturedCountEl = document.getElementById('blackCapturedCount');
+                this.whiteCapturedIconsEl = document.getElementById('whiteCapturedIcons');
+                this.blackCapturedIconsEl = document.getElementById('blackCapturedIcons');
+                this.statusMessageEl = document.getElementById('statusMessage');
+
+                this.topCoordsEl = document.getElementById('topCoords');
+                this.bottomCoordsEl = document.getElementById('bottomCoords');
+                this.leftCoordsEl = document.getElementById('leftCoords');
+                this.rightCoordsEl = document.getElementById('rightCoords');
+
+                this.gameModeSelect = document.getElementById('gameModeSelect');
+                this.kingRuleSelect = document.getElementById('kingRuleSelect');
+                this.modeSelectWrapper = document.getElementById('modeSelectWrapper');
+                this.localActionBtns = document.getElementById('localActionBtns');
+                this.onlineActionBtns = document.getElementById('onlineActionBtns');
+                this.undoBtn = document.getElementById('undoBtn');
+                this.newGameBtn = document.getElementById('newGameBtn');
+                this.resignBtn = document.getElementById('resignBtn');
+                this.rematchBtn = document.getElementById('rematchBtn');
+
+                this.flipBoardBtn = document.getElementById('flipBoardBtn');
+                this.soundToggleBtn = document.getElementById('soundToggleBtn');
+                this.soundIconEl = document.getElementById('soundIcon');
+                this.soundLabelEl = document.getElementById('soundLabel');
+
+                // Online UI
+                this.onlineLobbyBtn = document.getElementById('onlineLobbyBtn');
+                this.onlineRoomBar = document.getElementById('onlineRoomBar');
+                this.activeRoomNameLabel = document.getElementById('activeRoomNameLabel');
+                this.copyRoomCodeBtn = document.getElementById('copyRoomCodeBtn');
+                this.leaveOnlineBtn = document.getElementById('leaveOnlineBtn');
+                this.onlineChatBox = document.getElementById('onlineChatBox');
+                this.chatLogEl = document.getElementById('chatLog');
+                this.spectatorCountLabel = document.getElementById('spectatorCountLabel');
+                this.floatingChatToast = document.getElementById('floatingChatToast');
+
+                // Online Modal & Lobby
+                this.onlineModal = document.getElementById('onlineModal');
+                this.onlineJoinView = document.getElementById('onlineJoinView');
+                this.onlineLobbyView = document.getElementById('onlineLobbyView');
+                this.closeOnlineModalBtn = document.getElementById('closeOnlineModalBtn');
+                this.playerNameInput = document.getElementById('playerNameInput');
+                this.roomNameInput = document.getElementById('roomNameInput');
+                this.randomRoomBtn = document.getElementById('randomRoomBtn');
+                this.onlineInitialRuleSelect = document.getElementById('onlineInitialRuleSelect');
+                this.onlineErrorMsg = document.getElementById('onlineErrorMsg');
+                this.joinRoomSubmitBtn = document.getElementById('joinRoomSubmitBtn');
+                this.joinAsSpectatorBtn = document.getElementById('joinAsSpectatorBtn');
+
+                this.lobbyRoomTitle = document.getElementById('lobbyRoomTitle');
+                this.copyLobbyLinkBtn = document.getElementById('copyLobbyLinkBtn');
+                this.lobbyWhiteName = document.getElementById('lobbyWhiteName');
+                this.lobbyWhiteBadge = document.getElementById('lobbyWhiteBadge');
+                this.lobbyBlackName = document.getElementById('lobbyBlackName');
+                this.lobbyBlackBadge = document.getElementById('lobbyBlackBadge');
+                this.lobbyRuleSelect = document.getElementById('lobbyRuleSelect');
+                this.swapSidesBtn = document.getElementById('swapSidesBtn');
+                this.lobbyStatusText = document.getElementById('lobbyStatusText');
+                this.startOnlineGameBtn = document.getElementById('startOnlineGameBtn');
+                this.leaveLobbyBtn = document.getElementById('leaveLobbyBtn');
+
+                // Modals
+                this.gameOverModal = document.getElementById('gameOverModal');
+                this.winnerTitleEl = document.getElementById('winnerTitle');
+                this.winnerSubtitleEl = document.getElementById('winnerSubtitle');
+                this.playAgainBtn = document.getElementById('playAgainBtn');
+                this.closeGameOverBtn = document.getElementById('closeGameOverBtn');
+
+                this.rulesModal = document.getElementById('rulesModal');
+                this.rulesBtn = document.getElementById('rulesBtn');
+                this.closeRulesBtn = document.getElementById('closeRulesBtn');
+                this.gotItRulesBtn = document.getElementById('gotItRulesBtn');
+            }
+
+            bindEvents() {
+                this.gameModeSelect.addEventListener('change', (e) => {
+                    if (this.isOnline) return;
+                    this.gameMode = e.target.value;
+                    this.updateRoleLabels();
+                    this.startNewGame();
+                });
+
+                this.kingRuleSelect.addEventListener('change', (e) => {
+                    if (this.isOnline) return;
+                    this.kingRule = e.target.value;
+                    this.startNewGame();
+                });
+
+                this.newGameBtn.addEventListener('click', () => {
+                    if (!this.isOnline) this.startNewGame();
+                });
+
+                this.playAgainBtn.addEventListener('click', () => {
+                    this.gameOverModal.classList.add('hidden');
+                    this.gameOverModal.classList.remove('flex');
+                    if (this.isOnline) {
+                        this.requestOnlineRematch();
+                    } else {
+                        this.startNewGame();
+                    }
+                });
+
+                this.closeGameOverBtn.addEventListener('click', () => {
+                    this.gameOverModal.classList.add('hidden');
+                    this.gameOverModal.classList.remove('flex');
+                });
+
+                this.undoBtn.addEventListener('click', () => {
+                    if (!this.isOnline) this.undoMove();
+                });
+
+                this.flipBoardBtn.addEventListener('click', () => {
+                    this.boardFlipped = !this.boardFlipped;
+                    this.render();
+                });
+
+                this.soundToggleBtn.addEventListener('click', () => {
+                    this.sound.enabled = !this.sound.enabled;
+                    this.soundIconEl.textContent = this.sound.enabled ? '🔊' : '🔇';
+                    this.soundLabelEl.textContent = this.sound.enabled ? 'Skaņa: Iesl.' : 'Skaņa: Izsl.';
+                });
+
+                // Online modāļa pogas
+                this.onlineLobbyBtn.addEventListener('click', () => this.openOnlineModal());
+                this.closeOnlineModalBtn.addEventListener('click', () => this.closeOnlineModal());
+                this.randomRoomBtn.addEventListener('click', () => {
+                    const code = 'istaba-' + Math.floor(100 + Math.random() * 900);
+                    this.roomNameInput.value = code;
+                });
+
+                this.joinRoomSubmitBtn.addEventListener('click', () => this.joinOnlineRoom(false));
+                this.joinAsSpectatorBtn.addEventListener('click', () => this.joinOnlineRoom(true));
+
+                this.lobbyRuleSelect.addEventListener('change', (e) => {
+                    if (this.isOnline && this.roomRef && this.myColor === 'white') {
+                        this.roomRef.child('settings/kingRule').set(e.target.value);
+                    }
+                });
+
+                this.swapSidesBtn.addEventListener('click', () => this.swapOnlineSides());
+                this.startOnlineGameBtn.addEventListener('click', () => this.startOnlineMatch());
+                this.leaveLobbyBtn.addEventListener('click', () => this.leaveOnlineRoom());
+                this.leaveOnlineBtn.addEventListener('click', () => this.leaveOnlineRoom());
+
+                this.copyRoomCodeBtn.addEventListener('click', () => this.copyShareInfo());
+                this.copyLobbyLinkBtn.addEventListener('click', () => this.copyShareInfo());
+
+                this.resignBtn.addEventListener('click', () => this.resignOnlineMatch());
+                this.rematchBtn.addEventListener('click', () => this.requestOnlineRematch());
+
+                // Ātrā čata pogas
+                document.querySelectorAll('.quick-chat-btn').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const msg = btn.getAttribute('data-chat');
+                        this.sendOnlineChat(msg);
+                    });
+                });
+
+                // Noteikumu modālis
+                this.rulesBtn.addEventListener('click', () => {
+                    this.rulesModal.classList.remove('hidden');
+                    this.rulesModal.classList.add('flex');
+                });
+                const closeRules = () => {
+                    this.rulesModal.classList.add('hidden');
+                    this.rulesModal.classList.remove('flex');
+                };
+                this.closeRulesBtn.addEventListener('click', closeRules);
+                this.gotItRulesBtn.addEventListener('click', closeRules);
+                this.rulesModal.addEventListener('click', (e) => {
+                    if (e.target === this.rulesModal) closeRules();
+                });
+            }
+
+            checkUrlRoomParam() {
+                try {
+                    const params = new URLSearchParams(window.location.search);
+                    const room = params.get('istaba') || params.get('room');
+                    if (room) {
+                        this.roomNameInput.value = this.sanitizeRoomId(room);
+                        this.openOnlineModal();
+                    }
+                } catch (e) {}
+            }
+
+            sanitizeRoomId(raw) {
+                return String(raw || 'dambrete')
+                    .trim()
+                    .toLowerCase()
+                    .replace(/[^a-z0-9āčēģīķļņšūž_-]/gi, '-')
+                    .replace(/-+/g, '-')
+                    .slice(0, 24) || 'dambrete';
+            }
+
+            openOnlineModal() {
+                this.onlineErrorMsg.textContent = '';
+                this.joinAsSpectatorBtn.classList.add('hidden');
+                this.playerNameInput.value = this.myName || '';
+                if (!this.roomNameInput.value) {
+                    this.roomNameInput.value = this.loadLocal('dambrete_last_room', 'dambrete');
+                }
+
+                if (this.isOnline && this.roomData && this.roomData.status === 'lobby') {
+                    this.onlineJoinView.classList.add('hidden');
+                    this.onlineLobbyView.classList.remove('hidden');
+                } else {
+                    this.onlineJoinView.classList.remove('hidden');
+                    this.onlineLobbyView.classList.add('hidden');
+                }
+
+                this.onlineModal.classList.remove('hidden');
+                this.onlineModal.classList.add('flex');
+            }
+
+            closeOnlineModal() {
+                this.onlineModal.classList.add('hidden');
+                this.onlineModal.classList.remove('flex');
+            }
+
+            copyShareInfo() {
+                const room = this.roomId || this.sanitizeRoomId(this.roomNameInput.value);
+                let textToCopy = room;
+                try {
+                    const url = new URL(window.location.href);
+                    if (url.protocol.startsWith('http')) {
+                        url.searchParams.set('istaba', room);
+                        textToCopy = url.toString();
+                    }
+                } catch (e) {}
+
+                const temp = document.createElement('textarea');
+                temp.value = textToCopy;
+                document.body.appendChild(temp);
+                temp.select();
+                try {
+                    document.execCommand('copy');
+                    this.showTemporaryMessage(`Nokopēts: ${room}`);
+                } catch (e) {
+                    this.showTemporaryMessage(`Istabas kods: ${room}`);
+                }
+                document.body.removeChild(temp);
+            }
+
+            /**
+             * Pievienošanās vai izveide Firebase Realtime Database istabai
+             */
+            async joinOnlineRoom(asSpectator = false) {
+                if (!rtdb) {
+                    this.onlineErrorMsg.textContent = 'Kļūda: Neizdevās pieslēgties Firebase datubāzei. Pārbaudi interneta savienojumu.';
+                    return;
+                }
+
+                const rawName = this.playerNameInput.value.trim();
+                if (!rawName) {
+                    this.onlineErrorMsg.textContent = 'Lūdzu, ievadi savu vārdu!';
+                    this.playerNameInput.focus();
+                    return;
+                }
+
+                const cleanRoom = this.sanitizeRoomId(this.roomNameInput.value);
+                this.myName = rawName.slice(0, 16);
+                this.saveLocal('dambrete_name', this.myName);
+                this.saveLocal('dambrete_last_room', cleanRoom);
+
+                this.joinRoomSubmitBtn.disabled = true;
+                this.joinRoomSubmitBtn.textContent = 'Pievienojas...';
+                this.onlineErrorMsg.textContent = '';
+
+                try {
+                    const ref = rtdb.ref(`dambrete_rooms/${cleanRoom}`);
+                    const snap = await ref.once('value');
+                    let data = snap.val();
+
+                    // Tīrām vecus neaktīvus spēlētājus (ja pagājušas > 2 stundas)
+                    const now = Date.now();
+                    if (data && data.players) {
+                        if (data.players.white && data.players.white.lastSeen && (now - data.players.white.lastSeen > 7200000)) {
+                            delete data.players.white;
+                        }
+                        if (data.players.black && data.players.black.lastSeen && (now - data.players.black.lastSeen > 7200000)) {
+                            delete data.players.black;
+                        }
+                    }
+
+                    // Ja istaba neeksistē vai ir tukša — izveidojam jaunu
+                    if (!data || !data.players || (!data.players.white && !data.players.black)) {
+                        if (asSpectator) {
+                            this.onlineErrorMsg.textContent = 'Istaba vēl nav izveidota. Pievienojies kā spēlētājs!';
+                            this.resetJoinButton();
+                            return;
+                        }
+                        const initialRule = this.onlineInitialRuleSelect.value || 'flying';
+                        const initialBoard = this.createInitialBoardMatrix();
+                        const newRoom = {
+                            status: 'lobby',
+                            settings: { kingRule: initialRule },
+                            players: {
+                                white: {
+                                    id: this.myId,
+                                    name: this.myName,
+                                    lastSeen: firebase.database.ServerValue.TIMESTAMP
+                                }
+                            },
+                            board: JSON.stringify(initialBoard),
+                            turn: 'white',
+                            mustContinueFrom: null,
+                            lastMove: null,
+                            winner: null,
+                            round: 1
+                        };
+                        await ref.set(newRoom);
+                        this.myColor = 'white';
+                    } else {
+                        // Istaba jau eksistē — pārbaudām brīvās vietas
+                        const pWhite = data.players.white;
+                        const pBlack = data.players.black;
+
+                        if (pWhite && pWhite.id === this.myId) {
+                            this.myColor = 'white';
+                            await ref.child('players/white').update({
+                                name: this.myName,
+                                lastSeen: firebase.database.ServerValue.TIMESTAMP
+                            });
+                        } else if (pBlack && pBlack.id === this.myId) {
+                            this.myColor = 'black';
+                            await ref.child('players/black').update({
+                                name: this.myName,
+                                lastSeen: firebase.database.ServerValue.TIMESTAMP
+                            });
+                        } else if (!asSpectator && !pWhite) {
+                            this.myColor = 'white';
+                            await ref.child('players/white').set({
+                                id: this.myId,
+                                name: this.myName,
+                                lastSeen: firebase.database.ServerValue.TIMESTAMP
+                            });
+                        } else if (!asSpectator && !pBlack) {
+                            this.myColor = 'black';
+                            await ref.child('players/black').set({
+                                id: this.myId,
+                                name: this.myName,
+                                lastSeen: firebase.database.ServerValue.TIMESTAMP
+                            });
+                        } else if (asSpectator) {
+                            this.myColor = 'spectator';
+                            await ref.child(`spectators/${this.myId}`).set({
+                                name: this.myName,
+                                lastSeen: firebase.database.ServerValue.TIMESTAMP
+                            });
+                        } else {
+                            // Istaba ir pilna (2/2 spēlētāji)
+                            this.onlineErrorMsg.textContent = `Istaba "${cleanRoom}" jau ir pilna (2/2 spēlētāji). Vari skatīties spēli vai izvēlēties citu istabu.`;
+                            this.joinAsSpectatorBtn.classList.remove('hidden');
+                            this.resetJoinButton();
+                            return;
+                        }
+                    }
+
+                    // Uzstādām atvienošanās (onDisconnect) apstrādi
+                    this.roomId = cleanRoom;
+                    this.roomRef = ref;
+                    this.isOnline = true;
+                    this.shownGameOverForRound = false;
+
+                    if (this.myColor === 'white' || this.myColor === 'black') {
+                        this.roomRef.child(`players/${this.myColor}`).onDisconnect().remove();
+                    } else if (this.myColor === 'spectator') {
+                        this.roomRef.child(`spectators/${this.myId}`).onDisconnect().remove();
+                    }
+
+                    // Automātiski pagriežam galdiņu melno spēlētājam
+                    this.boardFlipped = (this.myColor === 'black');
+
+                    // Sākam klausīties izmaiņas reāllaikā
+                    this.roomRef.on('value', (snapshot) => this.onRoomDataUpdate(snapshot.val()), (err) => {
+                        console.error('RTDB lasīšanas kļūda:', err);
+                        this.showTemporaryMessage('Savienojuma kļūda ar serveri.');
+                    });
+
+                    this.resetJoinButton();
+                    this.activateOnlineUI();
+                } catch (err) {
+                    console.error('Pievienošanās kļūda:', err);
+                    this.onlineErrorMsg.textContent = 'Neizdevās pievienoties istabai. Pārbaudi savienojumu.';
+                    this.resetJoinButton();
+                }
+            }
+
+            resetJoinButton() {
+                this.joinRoomSubmitBtn.disabled = false;
+                this.joinRoomSubmitBtn.textContent = 'Pievienoties istabai';
+            }
+
+            activateOnlineUI() {
+                this.onlineRoomBar.classList.remove('hidden');
+                this.activeRoomNameLabel.textContent = `${this.roomId} (${this.myColor === 'white' ? 'Baltie' : this.myColor === 'black' ? 'Melnie' : 'Skatītājs'})`;
+                this.onlineChatBox.classList.remove('hidden');
+                this.modeSelectWrapper.classList.add('hidden');
+                this.localActionBtns.classList.add('hidden');
+                this.onlineActionBtns.classList.remove('hidden');
+                this.kingRuleSelect.disabled = true;
+                this.headerSubtitleEl.textContent = `Tiešsaistē • Istaba: ${this.roomId}`;
+            }
+
+            deactivateOnlineUI() {
+                this.onlineRoomBar.classList.add('hidden');
+                this.onlineChatBox.classList.add('hidden');
+                this.modeSelectWrapper.classList.remove('hidden');
+                this.localActionBtns.classList.remove('hidden');
+                this.onlineActionBtns.classList.add('hidden');
+                this.kingRuleSelect.disabled = false;
+                this.headerSubtitleEl.textContent = 'Klasiskā stratēģijas spēle';
+                this.boardFlipped = false;
+            }
+
+            /**
+             * Apstrādā katru izmaiņu no Firebase Realtime Database
+             */
+            onRoomDataUpdate(data) {
+                if (!this.isOnline) return;
+                if (!data) {
+                    this.showTemporaryMessage('Istaba tika slēgta.');
+                    this.leaveOnlineRoom();
+                    return;
+                }
+
+                this.roomData = data;
+                const players = data.players || {};
+                const pWhite = players.white || null;
+                const pBlack = players.black || null;
+
+                // Atjaunojam mūsu lomu, ja notikusi pušu maiņa
+                if (pWhite && pWhite.id === this.myId) {
+                    if (this.myColor !== 'white') {
+                        this.myColor = 'white';
+                        this.boardFlipped = false;
+                    }
+                } else if (pBlack && pBlack.id === this.myId) {
+                    if (this.myColor !== 'black') {
+                        this.myColor = 'black';
+                        this.boardFlipped = true;
+                    }
+                }
+
+                // Noteikumi
+                const rule = data.settings?.kingRule || 'flying';
+                this.kingRule = rule;
+                this.kingRuleSelect.value = rule;
+                this.lobbyRuleSelect.value = rule;
+
+                // Atjaunojam Spēlētāju vārdus galvenajā UI
+                this.whitePlayerNameEl.textContent = pWhite ? pWhite.name : 'Gaida...';
+                this.blackPlayerNameEl.textContent = pBlack ? pBlack.name : 'Gaida...';
+                this.whiteRoleEl.textContent = pWhite ? (pWhite.id === this.myId ? 'Baltie (Tu)' : 'Baltie (Pretinieks)') : 'Brīva vieta';
+                this.blackRoleEl.textContent = pBlack ? (pBlack.id === this.myId ? 'Melnie (Tu)' : 'Melnie (Pretinieks)') : 'Brīva vieta';
+
+                const specCount = data.spectators ? Object.keys(data.spectators).length : 0;
+                this.spectatorCountLabel.textContent = specCount > 0 ? `👁️ ${specCount}` : '';
+
+                // Ja spēle ir LOBBY (Starta rindas) statusā
+                if (data.status === 'lobby') {
+                    this.gameOverModal.classList.add('hidden');
+                    this.gameOverModal.classList.remove('flex');
+                    this.shownGameOverForRound = false;
+
+                    this.onlineJoinView.classList.add('hidden');
+                    this.onlineLobbyView.classList.remove('hidden');
+                    this.onlineModal.classList.remove('hidden');
+                    this.onlineModal.classList.add('flex');
+
+                    this.lobbyRoomTitle.textContent = this.roomId;
+                    this.lobbyWhiteName.textContent = pWhite ? pWhite.name : 'Gaida spēlētāju...';
+                    this.lobbyWhiteBadge.textContent = pWhite ? (pWhite.id === this.myId ? 'Tu' : 'Gatavs') : 'Brīvs';
+                    this.lobbyWhiteBadge.className = pWhite
+                        ? 'text-xs px-2 py-0.5 rounded-full bg-emerald-800/80 text-emerald-200'
+                        : 'text-xs px-2 py-0.5 rounded-full bg-stone-700 text-stone-300';
+
+                    this.lobbyBlackName.textContent = pBlack ? pBlack.name : 'Gaida spēlētāju...';
+                    this.lobbyBlackBadge.textContent = pBlack ? (pBlack.id === this.myId ? 'Tu' : 'Gatavs') : 'Brīvs';
+                    this.lobbyBlackBadge.className = pBlack
+                        ? 'text-xs px-2 py-0.5 rounded-full bg-emerald-800/80 text-emerald-200'
+                        : 'text-xs px-2 py-0.5 rounded-full bg-stone-700 text-stone-300';
+
+                    // Tikai balto spēlētājs (istabas saimnieks) var mainīt noteikumus
+                    this.lobbyRuleSelect.disabled = (this.myColor !== 'white');
+                    this.swapSidesBtn.disabled = (this.myColor === 'spectator');
+
+                    if (pWhite && pBlack) {
+                        this.lobbyStatusText.textContent = 'Abi spēlētāji ir gatavi! Var sākt spēli.';
+                        this.startOnlineGameBtn.disabled = (this.myColor === 'spectator');
+                    } else {
+                        this.lobbyStatusText.textContent = 'Gaida otru spēlētāju... Nosūti istabas kodu draugam!';
+                        this.startOnlineGameBtn.disabled = true;
+                    }
+                    return;
+                }
+
+                // Spēle notiek ('playing') vai ir beigusies ('finished') — aizveram Lobby modāli
+                if (!this.onlineModal.classList.contains('hidden')) {
+                    this.closeOnlineModal();
+                }
+
+                // Sinhronizējam galdiņa stāvokli
+                try {
+                    this.board = typeof data.board === 'string' ? JSON.parse(data.board) : data.board;
+                } catch (e) {
+                    this.board = this.createInitialBoardMatrix();
+                }
+
+                this.turn = data.turn || 'white';
+                this.mustContinueFrom = data.mustContinueFrom || null;
+                this.lastMove = data.lastMove || null;
+                this.gameOver = (data.status === 'finished');
+
+                // Skaņas efekts pie pretinieka gājiena
+                const moveKey = this.lastMove ? `${this.lastMove.from.r},${this.lastMove.from.c}-${this.lastMove.to.r},${this.lastMove.to.c}-${this.turn}` : null;
+                if (moveKey && moveKey !== this.lastSyncedMoveKey) {
+                    if (this.lastSyncedMoveKey !== null && this.turn === this.myColor) {
+                        this.sound.playMove();
+                    }
+                    this.lastSyncedMoveKey = moveKey;
+                }
+
+                // Pārbaudām vai pretinieks nav pametis spēli vidū
+                if (data.status === 'playing' && (!pWhite || !pBlack)) {
+                    const remainingColor = pWhite ? 'white' : 'black';
+                    this.roomRef.update({
+                        status: 'finished',
+                        winner: remainingColor,
+                        winReason: 'Pretinieks pameta spēli.'
+                    });
+                    return;
+                }
+
+                this.recalculateValidMoves();
+                this.render();
+
+                // Apstrādājam čata ziņojumus
+                if (data.chat && data.chat.id !== this.lastProcessedChatId) {
+                    this.lastProcessedChatId = data.chat.id;
+                    this.displayIncomingChat(data.chat);
+                }
+
+                // Apstrādājam spēles beigas
+                if (data.status === 'finished' && data.winner && !this.shownGameOverForRound) {
+                    this.shownGameOverForRound = true;
+                    this.sound.playWin();
+                    const isWhiteWinner = data.winner === 'white';
+                    const winnerName = isWhiteWinner ? (pWhite?.name || 'Baltie') : (pBlack?.name || 'Melnie');
+                    this.winnerTitleEl.textContent = `${winnerName} uzvarēja!`;
+                    this.winnerSubtitleEl.textContent = data.winReason || (isWhiteWinner ? 'Baltie guva uzvaru!' : 'Melnie guva uzvaru!');
+                    this.playAgainBtn.textContent = 'Spēlēt revanšu';
+                    setTimeout(() => {
+                        this.gameOverModal.classList.remove('hidden');
+                        this.gameOverModal.classList.add('flex');
+                    }, 300);
+                } else if (data.status === 'playing') {
+                    this.shownGameOverForRound = false;
+                    this.gameOverModal.classList.add('hidden');
+                    this.gameOverModal.classList.remove('flex');
+                }
+            }
+
+            async swapOnlineSides() {
+                if (!this.isOnline || !this.roomRef || !this.roomData || this.myColor === 'spectator') return;
+                const players = this.roomData.players || {};
+                const oldWhite = players.white || null;
+                const oldBlack = players.black || null;
+
+                // Noņemam vecos onDisconnect un iestatām jaunos pēc apmaiņas
+                await this.roomRef.child('players/white').onDisconnect().cancel();
+                await this.roomRef.child('players/black').onDisconnect().cancel();
+
+                await this.roomRef.child('players').set({
+                    white: oldBlack,
+                    black: oldWhite
+                });
+
+                const newColor = this.myColor === 'white' ? 'black' : 'white';
+                this.roomRef.child(`players/${newColor}`).onDisconnect().remove();
+            }
+
+            async startOnlineMatch() {
+                if (!this.isOnline || !this.roomRef || !this.roomData) return;
+                const players = this.roomData.players || {};
+                if (!players.white || !players.black) return;
+
+                const initialBoard = this.createInitialBoardMatrix();
+                const nextRound = (this.roomData.round || 1) + 1;
+                this.lastSyncedMoveKey = null;
+
+                await this.roomRef.update({
+                    status: 'playing',
+                    board: JSON.stringify(initialBoard),
+                    turn: 'white',
+                    mustContinueFrom: null,
+                    lastMove: null,
+                    winner: null,
+                    winReason: null,
+                    round: nextRound
+                });
+            }
+
+            async requestOnlineRematch() {
+                if (!this.isOnline || !this.roomRef || this.myColor === 'spectator') return;
+                // Samainām puses revanšam un sākam jaunu partiju
+                await this.swapOnlineSides();
+                await this.startOnlineMatch();
+            }
+
+            async resignOnlineMatch() {
+                if (!this.isOnline || !this.roomRef || this.gameOver || this.myColor === 'spectator') return;
+                const winner = this.myColor === 'white' ? 'black' : 'white';
+                await this.roomRef.update({
+                    status: 'finished',
+                    winner: winner,
+                    winReason: `${this.myName} padevās.`
+                });
+            }
+
+            async sendOnlineChat(text) {
+                if (!this.isOnline || !this.roomRef) return;
+                const chatPayload = {
+                    id: Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                    sender: this.myName,
+                    color: this.myColor,
+                    text: text
+                };
+                await this.roomRef.child('chat').set(chatPayload);
+            }
+
+            displayIncomingChat(chat) {
+                if (chat.sender !== this.myName) {
+                    this.sound.playChat();
+                }
+
+                // Pievienojam čata vēsturei
+                if (this.chatLogEl.querySelector('.italic')) {
+                    this.chatLogEl.innerHTML = '';
+                }
+                const line = document.createElement('div');
+                line.className = 'text-stone-200';
+                const badge = chat.color === 'white' ? '⚪' : chat.color === 'black' ? '⚫' : '👁️';
+                line.innerHTML = `<span class="font-bold text-amber-300">${badge} ${this.escapeHtml(chat.sender)}:</span> ${this.escapeHtml(chat.text)}`;
+                this.chatLogEl.appendChild(line);
+                this.chatLogEl.scrollTop = this.chatLogEl.scrollHeight;
+
+                // Parādām peldošo burbuli virs galdiņa
+                this.floatingChatToast.textContent = `${badge} ${chat.sender}: ${chat.text}`;
+                this.floatingChatToast.classList.remove('hidden', 'chat-bubble-anim');
+                void this.floatingChatToast.offsetWidth; // Reflow animācijai
+                this.floatingChatToast.classList.add('chat-bubble-anim');
+
+                clearTimeout(this.chatToastTimer);
+                this.chatToastTimer = setTimeout(() => {
+                    this.floatingChatToast.classList.add('hidden');
+                }, 4000);
+            }
+
+            escapeHtml(str) {
+                return String(str).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+            }
+
+            async leaveOnlineRoom() {
+                if (this.roomRef) {
+                    try {
+                        this.roomRef.off();
+                        if (this.myColor === 'white' || this.myColor === 'black') {
+                            await this.roomRef.child(`players/${this.myColor}`).onDisconnect().cancel();
+                            await this.roomRef.child(`players/${this.myColor}`).remove();
+                        } else if (this.myColor === 'spectator') {
+                            await this.roomRef.child(`spectators/${this.myId}`).onDisconnect().cancel();
+                            await this.roomRef.child(`spectators/${this.myId}`).remove();
+                        }
+                    } catch (e) {}
+                }
+
+                this.isOnline = false;
+                this.myColor = null;
+                this.roomId = null;
+                this.roomRef = null;
+                this.roomData = null;
+                this.lastSyncedMoveKey = null;
+
+                this.closeOnlineModal();
+                this.deactivateOnlineUI();
+                this.startNewGame();
+            }
+
+            updateRoleLabels() {
+                if (this.isOnline) return;
+                this.whitePlayerNameEl.textContent = 'Baltie';
+                this.blackPlayerNameEl.textContent = 'Melnie';
+                if (this.gameMode === 'pvp') {
+                    this.whiteRoleEl.textContent = '1. Spēlētājs';
+                    this.blackRoleEl.textContent = '2. Spēlētājs';
+                } else {
+                    this.whiteRoleEl.textContent = 'Tu';
+                    const diffMap = {
+                        'ai-easy': 'Dators (Viegli)',
+                        'ai-medium': 'Dators (Vidēji)',
+                        'ai-hard': 'Dators (Grūti)'
+                    };
+                    this.blackRoleEl.textContent = diffMap[this.gameMode] || 'Dators';
+                }
+            }
+
+            createInitialBoardMatrix() {
+                const matrix = Array.from({ length: 8 }, () => Array(8).fill(null));
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        if ((r + c) % 2 === 1) {
+                            if (r < 3) {
+                                matrix[r][c] = { color: 'black', isKing: false };
+                            } else if (r > 4) {
+                                matrix[r][c] = { color: 'white', isKing: false };
+                            }
+                        }
+                    }
+                }
+                return matrix;
+            }
+
+            startNewGame() {
+                if (this.aiTimeout) {
+                    clearTimeout(this.aiTimeout);
+                    this.aiTimeout = null;
+                }
+                this.aiThinkingEl.classList.add('hidden');
+
+                this.board = this.createInitialBoardMatrix();
+                this.turn = 'white';
+                this.selectedPiece = null;
+                this.mustContinueFrom = null;
+                this.history = [];
+                this.lastMove = null;
+                this.gameOver = false;
+
+                this.updateRoleLabels();
+                this.recalculateValidMoves();
+                this.render();
+            }
+
+            isAIActive() {
+                if (this.isOnline) return false;
+                return this.gameMode !== 'pvp' && this.turn === 'black' && !this.gameOver;
+            }
+
+            canLocalUserInteract() {
+                if (this.gameOver) return false;
+                if (this.isOnline) {
+                    return this.myColor === this.turn && this.roomData?.status === 'playing';
+                }
+                return !this.isAIActive();
+            }
+
+            /**
+             * Aprēķina visus legālos gājienus pašreizējam spēlētājam
+             */
+            recalculateValidMoves() {
+                if (this.mustContinueFrom) {
+                    const { r, c } = this.mustContinueFrom;
+                    this.validMoves = this.getCapturesForPiece(this.board, r, c);
+                } else {
+                    this.validMoves = this.getAllLegalMoves(this.board, this.turn);
+                }
+
+                // Automātiski izvēlamies kauliņu, ja ir obligāta turpināšana vai tikai viens sitamais kauliņš
+                if (this.mustContinueFrom && this.canLocalUserInteract()) {
+                    this.selectedPiece = { ...this.mustContinueFrom };
+                } else if (this.canLocalUserInteract()) {
+                    const uniquePieces = new Set(this.validMoves.map(m => `${m.from.r},${m.from.c}`));
+                    if (uniquePieces.size === 1 && this.validMoves.length > 0 && this.validMoves[0].captures.length > 0) {
+                        this.selectedPiece = { ...this.validMoves[0].from };
+                    }
+                } else {
+                    this.selectedPiece = null;
+                }
+            }
+
+            /**
+             * Atgriež visus legālos gājienus konkrētam galdiņa stāvoklim un krāsai (ievērojot obligāto sišanu)
+             */
+            getAllLegalMoves(boardState, color) {
+                let allCaptures = [];
+                let allRegular = [];
+
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const piece = boardState[r][c];
+                        if (piece && piece.color === color) {
+                            const captures = this.getCapturesForPiece(boardState, r, c);
+                            if (captures.length > 0) {
+                                allCaptures.push(...captures);
+                            } else if (allCaptures.length === 0) {
+                                const regular = this.getRegularMovesForPiece(boardState, r, c);
+                                allRegular.push(...regular);
+                            }
+                        }
+                    }
+                }
+
+                // Obligātā sišana: ja ir kāds sišanas gājiens, parastie gājieni nav atļauti
+                return allCaptures.length > 0 ? allCaptures : allRegular;
+            }
+
+            /**
+             * Atgriež parastos (nesišanas) gājienus vienam kauliņam
+             */
+            getRegularMovesForPiece(boardState, r, c) {
+                const piece = boardState[r][c];
+                if (!piece) return [];
+
+                const moves = [];
+                const directions = [];
+
+                if (piece.isKing) {
+                    directions.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+                } else {
+                    const forward = piece.color === 'white' ? -1 : 1;
+                    directions.push([forward, -1], [forward, 1]);
+                }
+
+                for (const [dr, dc] of directions) {
+                    if (piece.isKing && this.kingRule === 'flying') {
+                        // Lidojošā dāma var pārvietoties jebkurā attālumā pa brīvu diagonāli
+                        let nr = r + dr;
+                        let nc = c + dc;
+                        while (this.inBounds(nr, nc) && boardState[nr][nc] === null) {
+                            moves.push({
+                                from: { r, c },
+                                to: { r: nr, c: nc },
+                                captures: []
+                            });
+                            nr += dr;
+                            nc += dc;
+                        }
+                    } else {
+                        // Parasts kauliņš vai 1-lauciņa dāma
+                        const nr = r + dr;
+                        const nc = c + dc;
+                        if (this.inBounds(nr, nc) && boardState[nr][nc] === null) {
+                            moves.push({
+                                from: { r, c },
+                                to: { r: nr, c: nc },
+                                captures: []
+                            });
+                        }
+                    }
+                }
+
+                return moves;
+            }
+
+            /**
+             * Atgriež visus sišanas gājienus vienam kauliņam
+             */
+            getCapturesForPiece(boardState, r, c) {
+                const piece = boardState[r][c];
+                if (!piece) return [];
+
+                const captures = [];
+                const enemyColor = piece.color === 'white' ? 'black' : 'white';
+                const directions = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+
+                // Angļu dambretē parastais kauliņš sit tikai uz priekšu;
+                // Krievu/Latviešu dambretē (flying) parastais kauliņš sit gan uz priekšu, gan atpakaļ.
+                const allowedDirs = (!piece.isKing && this.kingRule === 'standard')
+                    ? (piece.color === 'white' ? [[-1, -1], [-1, 1]] : [[1, -1], [1, 1]])
+                    : directions;
+
+                for (const [dr, dc] of allowedDirs) {
+                    if (piece.isKing && this.kingRule === 'flying') {
+                        // Lidojošās dāmas sišana no attāluma
+                        let nr = r + dr;
+                        let nc = c + dc;
+                        let enemyPos = null;
+
+                        while (this.inBounds(nr, nc)) {
+                            const target = boardState[nr][nc];
+                            if (target === null) {
+                                if (enemyPos) {
+                                    // Jebkurš tukšs lauciņš aiz pretinieka kauliņa ir derīga piezemēšanās vieta
+                                    captures.push({
+                                        from: { r, c },
+                                        to: { r: nr, c: nc },
+                                        captures: [enemyPos]
+                                    });
+                                }
+                            } else if (target.color === enemyColor) {
+                                if (enemyPos) {
+                                    // Nevar pārlekt pāri diviem kauliņiem vienā lēcienā
+                                    break;
+                                }
+                                enemyPos = { r: nr, c: nc };
+                            } else {
+                                // Savs kauliņš bloķē ceļu
+                                break;
+                            }
+                            nr += dr;
+                            nc += dc;
+                        }
+                    } else {
+                        // Parastā sišana pāri blakus esošam pretiniekam
+                        const midR = r + dr;
+                        const midC = c + dc;
+                        const landR = r + dr * 2;
+                        const landC = c + dc * 2;
+
+                        if (
+                            this.inBounds(landR, landC) &&
+                            boardState[midR][midC] &&
+                            boardState[midR][midC].color === enemyColor &&
+                            boardState[landR][landC] === null
+                        ) {
+                            captures.push({
+                                from: { r, c },
+                                to: { r: landR, c: landC },
+                                captures: [{ r: midR, c: midC }]
+                            });
+                        }
+                    }
+                }
+
+                return captures;
+            }
+
+            inBounds(r, c) {
+                return r >= 0 && r < 8 && c >= 0 && c < 8;
+            }
+
+            /**
+             * Apstrādā klikšķi uz laukuma
+             */
+            handleSquareClick(r, c) {
+                if (!this.canLocalUserInteract()) {
+                    if (this.isOnline && !this.gameOver) {
+                        if (this.myColor === 'spectator') {
+                            this.showTemporaryMessage('Tu skaties spēli kā skatītājs.');
+                        } else if (this.myColor !== this.turn) {
+                            this.showTemporaryMessage('Gaidi pretinieka gājienu!');
+                        }
+                    }
+                    return;
+                }
+
+                const clickedPiece = this.board[r][c];
+
+                // 1. Ja noklikšķināts uz sava kauliņa (un neesam vairākkārtējās sišanas vidū)
+                if (clickedPiece && clickedPiece.color === this.turn) {
+                    if (this.mustContinueFrom) {
+                        this.showTemporaryMessage('Tev jāturpina sišana ar izvēlēto kauliņu!');
+                        return;
+                    }
+
+                    const pieceHasMoves = this.validMoves.some(m => m.from.r === r && m.from.c === c);
+                    if (pieceHasMoves) {
+                        this.selectedPiece = { r, c };
+                        this.render();
+                    } else if (this.validMoves.length > 0 && this.validMoves[0].captures.length > 0) {
+                        this.showTemporaryMessage('Obligātā sišana! Izvēlies iezīmēto kauliņu.');
+                    }
+                    return;
+                }
+
+                // 2. Ja kauliņš ir izvēlēts un noklikšķināts uz derīga mērķa lauciņa
+                if (this.selectedPiece) {
+                    const move = this.validMoves.find(
+                        m => m.from.r === this.selectedPiece.r &&
+                             m.from.c === this.selectedPiece.c &&
+                             m.to.r === r &&
+                             m.to.c === c
+                    );
+
+                    if (move) {
+                        this.executeMove(move);
+                    }
+                }
+            }
+
+            /**
+             * Izpilda gājienu un pārbauda vairākkārtējo sišanu, dāmas iegūšanu un uzvaru
+             */
+            executeMove(move, isSimulation = false) {
+                // Saglabājam stāvokli atsaukšanai (tikai vietējā spēlē)
+                if (!this.isOnline && !isSimulation && !this.mustContinueFrom) {
+                    this.saveHistorySnapshot();
+                }
+
+                const piece = { ...this.board[move.from.r][move.from.c] };
+                this.board[move.from.r][move.from.c] = null;
+
+                // Noņemam nosistos kauliņus
+                for (const cap of move.captures) {
+                    this.board[cap.r][cap.c] = null;
+                }
+
+                // Pārbaudām, vai kauliņš sasniedza pretējo malu (kļūst par Dāmu)
+                let promotedNow = false;
+                if (!piece.isKing) {
+                    if ((piece.color === 'white' && move.to.r === 0) ||
+                        (piece.color === 'black' && move.to.r === 7)) {
+                        piece.isKing = true;
+                        promotedNow = true;
+                    }
+                }
+
+                this.board[move.to.r][move.to.c] = piece;
+                this.lastMove = { from: move.from, to: move.to };
+
+                // Skaņas efekti
+                if (!isSimulation) {
+                    if (promotedNow) {
+                        this.sound.playKing();
+                    } else if (move.captures.length > 0) {
+                        this.sound.playCapture();
+                    } else {
+                        this.sound.playMove();
+                    }
+                }
+
+                // Pārbaudām vairākkārtējo sišanu (multi-jump)
+                if (move.captures.length > 0) {
+                    const canContinueAsKing = !(promotedNow && this.kingRule === 'standard');
+                    if (canContinueAsKing) {
+                        const nextCaptures = this.getCapturesForPiece(this.board, move.to.r, move.to.c);
+                        if (nextCaptures.length > 0) {
+                            this.mustContinueFrom = { r: move.to.r, c: move.to.c };
+                            this.selectedPiece = { r: move.to.r, c: move.to.c };
+                            this.validMoves = nextCaptures;
+                            this.render();
+
+                            if (this.isOnline && this.roomRef) {
+                                this.syncMoveToFirebase(this.turn, this.mustContinueFrom, null);
+                            } else if (this.isAIActive()) {
+                                this.scheduleAIMove(450);
+                            } else {
+                                this.showTemporaryMessage('Turpini sišanu!');
+                            }
+                            return;
+                        }
+                    }
+                }
+
+                // Gājiens pilnībā pabeigts — nododam gājienu pretiniekam
+                const nextTurn = this.turn === 'white' ? 'black' : 'white';
+                this.mustContinueFrom = null;
+                this.selectedPiece = null;
+                this.turn = nextTurn;
+                this.recalculateValidMoves();
+
+                // Pārbaudām spēles beigas
+                if (this.validMoves.length === 0) {
+                    const winnerColor = this.turn === 'white' ? 'black' : 'white';
+                    if (this.isOnline && this.roomRef) {
+                        this.syncMoveToFirebase(nextTurn, null, winnerColor);
+                    } else {
+                        this.endGame(winnerColor);
+                    }
+                    return;
+                }
+
+                if (this.isOnline && this.roomRef) {
+                    this.syncMoveToFirebase(nextTurn, null, null);
+                }
+
+                this.render();
+
+                // Ja tagad ir datora kārta
+                if (this.isAIActive()) {
+                    this.scheduleAIMove(520);
+                }
+            }
+
+            syncMoveToFirebase(nextTurn, mustContinueFrom, winnerColor) {
+                if (!this.roomRef) return;
+                const payload = {
+                    board: JSON.stringify(this.board),
+                    turn: nextTurn,
+                    mustContinueFrom: mustContinueFrom,
+                    lastMove: this.lastMove
+                };
+                if (winnerColor) {
+                    payload.status = 'finished';
+                    payload.winner = winnerColor;
+                    payload.winReason = 'Visi pretinieka kauliņi ir pieveikti vai bloķēti!';
+                }
+                this.lastSyncedMoveKey = this.lastMove
+                    ? `${this.lastMove.from.r},${this.lastMove.from.c}-${this.lastMove.to.r},${this.lastMove.to.c}-${nextTurn}`
+                    : null;
+                this.roomRef.update(payload);
+            }
+
+            /**
+             * Saglabā galdiņa stāvokli atsaukšanai
+             */
+            saveHistorySnapshot() {
+                const clonedBoard = this.board.map(row => row.map(cell => cell ? { ...cell } : null));
+                this.history.push({
+                    board: clonedBoard,
+                    turn: this.turn,
+                    lastMove: this.lastMove ? { ...this.lastMove } : null
+                });
+            }
+
+            /**
+             * Atsauc pēdējo gājienu (Undo)
+             */
+            undoMove() {
+                if (this.history.length === 0) return;
+
+                if (this.aiTimeout) {
+                    clearTimeout(this.aiTimeout);
+                    this.aiTimeout = null;
+                }
+                this.aiThinkingEl.classList.add('hidden');
+
+                // Ja spēlējam pret datoru un atsaucam savā gājienā, atgriežamies pirms datora + sava gājiena
+                let snapshot = this.history.pop();
+                if (this.gameMode !== 'pvp' && snapshot.turn === 'black' && this.history.length > 0) {
+                    snapshot = this.history.pop();
+                }
+
+                this.board = snapshot.board;
+                this.turn = snapshot.turn;
+                this.lastMove = snapshot.lastMove;
+                this.mustContinueFrom = null;
+                this.selectedPiece = null;
+                this.gameOver = false;
+
+                this.recalculateValidMoves();
+                this.render();
+            }
+
+            /**
+             * Datora (AI) gājiena plānošana un Minimax algoritms
+             */
+            scheduleAIMove(delay) {
+                this.aiThinkingEl.classList.remove('hidden');
+                this.aiTimeout = setTimeout(() => {
+                    this.aiThinkingEl.classList.add('hidden');
+                    if (this.gameOver || !this.isAIActive()) return;
+
+                    const bestMove = this.chooseAIMove();
+                    if (bestMove) {
+                        this.executeMove(bestMove);
+                    }
+                }, delay);
+            }
+
+            chooseAIMove() {
+                const moves = this.validMoves;
+                if (moves.length === 0) return null;
+                if (moves.length === 1) return moves[0];
+
+                if (this.gameMode === 'ai-easy') {
+                    // Viegli: nejaušs derīgs gājiens
+                    return moves[Math.floor(Math.random() * moves.length)];
+                }
+
+                const depth = this.gameMode === 'ai-hard' ? 4 : 2;
+                let bestScore = -Infinity;
+                let bestCandidates = [];
+
+                for (const move of moves) {
+                    const simBoard = this.simulateMoveSequence(this.board, move, 'black');
+                    const score = this.minimax(simBoard, depth - 1, -Infinity, Infinity, false);
+
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestCandidates = [move];
+                    } else if (score === bestScore) {
+                        bestCandidates.push(move);
+                    }
+                }
+
+                return bestCandidates[Math.floor(Math.random() * bestCandidates.length)];
+            }
+
+            /**
+             * Simulē gājienu AI novērtēšanai (ieskaitot automātisku multi-jump turpinājumu)
+             */
+            simulateMoveSequence(boardState, move, color) {
+                const cloned = boardState.map(row => row.map(cell => cell ? { ...cell } : null));
+                const piece = { ...cloned[move.from.r][move.from.c] };
+                cloned[move.from.r][move.from.c] = null;
+
+                for (const cap of move.captures) {
+                    cloned[cap.r][cap.c] = null;
+                }
+
+                let promoted = false;
+                if (!piece.isKing) {
+                    if ((piece.color === 'white' && move.to.r === 0) ||
+                        (piece.color === 'black' && move.to.r === 7)) {
+                        piece.isKing = true;
+                        promoted = true;
+                    }
+                }
+                cloned[move.to.r][move.to.c] = piece;
+
+                // Ja bija sišana, pārbaudām vai ir tālāka sišana
+                if (move.captures.length > 0 && !(promoted && this.kingRule === 'standard')) {
+                    const furtherCaptures = this.getCapturesForPiece(cloned, move.to.r, move.to.c);
+                    if (furtherCaptures.length > 0) {
+                        return this.simulateMoveSequence(cloned, furtherCaptures[0], color);
+                    }
+                }
+
+                return cloned;
+            }
+
+            minimax(boardState, depth, alpha, beta, isMaximizing) {
+                const currentColor = isMaximizing ? 'black' : 'white';
+                const legalMoves = this.getAllLegalMoves(boardState, currentColor);
+
+                if (legalMoves.length === 0) {
+                    return isMaximizing ? -10000 - depth : 10000 + depth;
+                }
+
+                if (depth === 0) {
+                    return this.evaluateBoard(boardState);
+                }
+
+                if (isMaximizing) {
+                    let maxEval = -Infinity;
+                    for (const move of legalMoves) {
+                        const nextBoard = this.simulateMoveSequence(boardState, move, 'black');
+                        const evaluation = this.minimax(nextBoard, depth - 1, alpha, beta, false);
+                        maxEval = Math.max(maxEval, evaluation);
+                        alpha = Math.max(alpha, evaluation);
+                        if (beta <= alpha) break;
+                    }
+                    return maxEval;
+                } else {
+                    let minEval = Infinity;
+                    for (const move of legalMoves) {
+                        const nextBoard = this.simulateMoveSequence(boardState, move, 'white');
+                        const evaluation = this.minimax(nextBoard, depth - 1, alpha, beta, true);
+                        minEval = Math.min(minEval, evaluation);
+                        beta = Math.min(beta, evaluation);
+                        if (beta <= alpha) break;
+                    }
+                    return minEval;
+                }
+            }
+
+            /**
+             * Pozīcijas novērtēšanas funkcija datoram (Melnie ir +, Baltie ir -)
+             */
+            evaluateBoard(boardState) {
+                let score = 0;
+                const kingValue = this.kingRule === 'flying' ? 360 : 240;
+
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        const piece = boardState[r][c];
+                        if (!piece) continue;
+
+                        let val = piece.isKing ? kingValue : 100;
+
+                        // Bonuss par centra kontroli
+                        if (c >= 2 && c <= 5 && r >= 2 && r <= 5) {
+                            val += 12;
+                        }
+                        // Bonuss par virzību uz dāmas līniju
+                        if (!piece.isKing) {
+                            val += piece.color === 'black' ? r * 4 : (7 - r) * 4;
+                        }
+                        // Bonuss par aizmugures līnijas sargāšanu
+                        if ((piece.color === 'black' && r === 0) || (piece.color === 'white' && r === 7)) {
+                            val += 10;
+                        }
+
+                        score += piece.color === 'black' ? val : -val;
+                    }
+                }
+                return score;
+            }
+
+            endGame(winnerColor) {
+                this.gameOver = true;
+                this.render();
+                this.sound.playWin();
+
+                const isWhite = winnerColor === 'white';
+                this.winnerTitleEl.textContent = isWhite ? 'Baltie uzvarēja!' : 'Melnie uzvarēja!';
+                this.winnerSubtitleEl.textContent = isWhite
+                    ? 'Apsveicam! Baltie ir guvuši pārliecinošu uzvaru.'
+                    : (this.gameMode === 'pvp'
+                        ? 'Apsveicam! Melnie ir guvuši pārliecinošu uzvaru.'
+                        : 'Dators šoreiz bija pārāks. Pamēģini vēlreiz!');
+
+                setTimeout(() => {
+                    this.gameOverModal.classList.remove('hidden');
+                    this.gameOverModal.classList.add('flex');
+                }, 350);
+            }
+
+            showTemporaryMessage(msg) {
+                this.statusMessageEl.textContent = msg;
+                clearTimeout(this.msgTimeout);
+                this.msgTimeout = setTimeout(() => {
+                    this.statusMessageEl.textContent = '';
+                }, 2600);
+            }
+
+            /**
+             * Atjauno vizuālo saskarni un spēles galdiņu
+             */
+            render() {
+                // 1. Gājiena indikators
+                const isMyTurnOnline = this.isOnline && this.myColor === this.turn && !this.gameOver;
+                if (this.turn === 'white') {
+                    this.turnTextEl.textContent = isMyTurnOnline ? 'Balto gājiens (Tava kārta!)' : 'Balto gājiens';
+                    this.turnIndicatorEl.className = 'w-8 h-8 rounded-full border-2 border-amber-300/60 shadow-md bg-amber-100';
+                    this.whiteCardEl.className = 'rounded-2xl p-3.5 bg-stone-900/90 border-2 border-amber-400 shadow-lg transition-all';
+                    this.blackCardEl.className = 'rounded-2xl p-3.5 bg-stone-900/60 border border-stone-800 opacity-75 transition-all';
+                } else {
+                    this.turnTextEl.textContent = isMyTurnOnline ? 'Melno gājiens (Tava kārta!)' : 'Melno gājiens';
+                    this.turnIndicatorEl.className = 'w-8 h-8 rounded-full border-2 border-stone-400/60 shadow-md bg-stone-900';
+                    this.blackCardEl.className = 'rounded-2xl p-3.5 bg-stone-900/90 border-2 border-amber-400 shadow-lg transition-all';
+                    this.whiteCardEl.className = 'rounded-2xl p-3.5 bg-stone-900/60 border border-stone-800 opacity-75 transition-all';
+                }
+
+                // 2. Nosisto kauliņu skaitītājs (sākumā katram ir 12 kauliņi)
+                let whiteAlive = 0;
+                let blackAlive = 0;
+                for (let r = 0; r < 8; r++) {
+                    for (let c = 0; c < 8; c++) {
+                        if (this.board[r][c]?.color === 'white') whiteAlive++;
+                        if (this.board[r][c]?.color === 'black') blackAlive++;
+                    }
+                }
+                const whiteCaptured = 12 - blackAlive;
+                const blackCaptured = 12 - whiteAlive;
+
+                this.whiteCapturedCountEl.textContent = whiteCaptured;
+                this.blackCapturedCountEl.textContent = blackCaptured;
+
+                this.renderCapturedIcons(this.whiteCapturedIconsEl, whiteCaptured, 'black');
+                this.renderCapturedIcons(this.blackCapturedIconsEl, blackCaptured, 'white');
+
+                // 3. Atsaukšanas pogas statuss
+                this.undoBtn.disabled = this.isOnline || this.history.length === 0 || this.isAIActive();
+
+                // 4. Obligātās sišanas paziņojums
+                const canInteract = this.canLocalUserInteract();
+                const hasForcedCapture = this.validMoves.length > 0 && this.validMoves[0].captures.length > 0;
+                if (hasForcedCapture && canInteract) {
+                    this.statusMessageEl.textContent = '⚡ Obligātā sišana!';
+                } else if (!this.msgTimeout) {
+                    this.statusMessageEl.textContent = '';
+                }
+
+                // 5. Koordinātu atjaunošana atkarībā no galdiņa pagrieziena (boardFlipped)
+                const cols = this.boardFlipped ? ['H', 'G', 'F', 'E', 'D', 'C', 'B', 'A'] : ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+                const rows = this.boardFlipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+                this.topCoordsEl.innerHTML = cols.map(ch => `<span class="coord-label">${ch}</span>`).join('');
+                this.bottomCoordsEl.innerHTML = cols.map(ch => `<span class="coord-label">${ch}</span>`).join('');
+                this.leftCoordsEl.innerHTML = rows.map(num => `<span class="coord-label">${num}</span>`).join('');
+                this.rightCoordsEl.innerHTML = rows.map(num => `<span class="coord-label">${num}</span>`).join('');
+
+                // 6. Galdiņa un kauliņu zīmēšana
+                this.boardEl.innerHTML = '';
+
+                const selectedMoves = this.selectedPiece
+                    ? this.validMoves.filter(m => m.from.r === this.selectedPiece.r && m.from.c === this.selectedPiece.c)
+                    : [];
+
+                const mustJumpCoords = new Set();
+                if (hasForcedCapture && canInteract) {
+                    this.validMoves.forEach(m => mustJumpCoords.add(`${m.from.r},${m.from.c}`));
+                }
+
+                for (let vr = 0; vr < 8; vr++) {
+                    for (let vc = 0; vc < 8; vc++) {
+                        // Loģiskās koordinātas (r, c), ņemot vērā galdiņa pagriezienu
+                        const r = this.boardFlipped ? 7 - vr : vr;
+                        const c = this.boardFlipped ? 7 - vc : vc;
+
+                        const sq = document.createElement('div');
+                        const isDark = (r + c) % 2 === 1;
+                        sq.className = `square ${isDark ? 'dark' : 'light'}`;
+
+                        // Pēdējā gājiena izcelšana
+                        if (this.lastMove &&
+                            ((this.lastMove.from.r === r && this.lastMove.from.c === c) ||
+                             (this.lastMove.to.r === r && this.lastMove.to.c === c))) {
+                            sq.classList.add('last-move');
+                        }
+
+                        // Pārbaudām, vai šis lauciņš ir derīgs gājiens izvēlētajam kauliņam
+                        const targetMove = selectedMoves.find(m => m.to.r === r && m.to.c === c);
+                        if (targetMove && canInteract) {
+                            sq.classList.add('valid-move');
+                            if (targetMove.captures.length > 0) {
+                                sq.classList.add('valid-capture');
+                            }
+                        }
+
+                        sq.addEventListener('click', () => this.handleSquareClick(r, c));
+
+                        // Kauliņa pievienošana
+                        const pieceData = this.board[r][c];
+                        if (pieceData) {
+                            const pieceEl = document.createElement('div');
+                            pieceEl.className = `piece ${pieceData.color}`;
+
+                            if (this.selectedPiece && this.selectedPiece.r === r && this.selectedPiece.c === c) {
+                                pieceEl.classList.add('selected');
+                            } else if (mustJumpCoords.has(`${r},${c}`)) {
+                                pieceEl.classList.add('must-jump');
+                            }
+
+                            if (pieceData.isKing) {
+                                pieceEl.innerHTML = `
+                                    <svg class="king-crown" viewBox="0 0 24 24" fill="currentColor">
+                                        <path d="M5 16L3 5l5.5 5L12 4l3.5 6L21 5l-2 11H5zm14 3c0 .6-.4 1-1 1H6c-.6 0-1-.4-1-1v-1h14v1z"/>
+                                    </svg>
+                                `;
+                            }
+
+                            sq.appendChild(pieceEl);
+                        }
+
+                        this.boardEl.appendChild(sq);
+                    }
+                }
+            }
+
+            renderCapturedIcons(container, count, capturedColor) {
+                container.innerHTML = '';
+                for (let i = 0; i < count; i++) {
+                    const dot = document.createElement('span');
+                    dot.className = capturedColor === 'black'
+                        ? 'w-2.5 h-2.5 rounded-full bg-stone-950 border border-stone-500 inline-block'
+                        : 'w-2.5 h-2.5 rounded-full bg-amber-100 border border-stone-600 inline-block';
+                    container.appendChild(dot);
+                }
+            }
+        }
+
+        // Palaižam spēli pēc lapas ielādes
+        window.addEventListener('DOMContentLoaded', () => {
+            new CheckersGame();
+        });
+    </script>
+</body>
+</html>
